@@ -8,8 +8,6 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;500;600;700;800&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css">
-<script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
 <style>
 :root{
   --teal:#02878F; --teal-2:#2bb5bc; --teal-l:#e6f4f5;
@@ -277,13 +275,21 @@ html[data-theme=dark] .icon-btn .moon{display:block}
 /* ---------- map */
 .map-shell{position:relative;isolation:isolate;z-index:0;border-radius:var(--r);overflow:hidden;border:1px solid rgba(255,255,255,.12);height:520px;background:#0e0b1e}
 #map{position:absolute;inset:0;background:#0e0b1e}
-.map-shell .lock{position:absolute;left:16px;bottom:16px;z-index:500;font-size:12px;font-weight:600;color:rgba(255,255,255,.75);background:rgba(20,16,42,.75);padding:8px 12px;border-radius:10px;backdrop-filter:blur(6px);pointer-events:none;transition:opacity .4s}
-.map-shell.active .lock{opacity:0}
-.leaflet-container{font-family:inherit}
-.leaflet-control-attribution{background:rgba(14,11,30,.7)!important;color:rgba(255,255,255,.55)!important;font-size:10px!important}
-.leaflet-control-attribution a{color:rgba(255,255,255,.75)!important}
-.leaflet-control-zoom a{background:#1c1834!important;color:#fff!important;border-color:#2b2646!important}
-.mk{display:flex;flex-direction:column;align-items:center;gap:6px;cursor:pointer}
+.map-loader{position:absolute;inset:0;display:grid;place-items:center;z-index:2;color:rgba(255,255,255,.6);font-size:14px;font-weight:600;transition:opacity .6s}
+.map-loader::before{content:"";width:34px;height:34px;border-radius:50%;border:3px solid rgba(255,255,255,.15);border-top-color:#5fe3e9;animation:spin 1s linear infinite;margin-bottom:12px;display:block}
+.map-loader div{display:flex;flex-direction:column;align-items:center}
+.map-shell.ready .map-loader{opacity:0;pointer-events:none}
+@keyframes spin{to{transform:rotate(360deg)}}
+#map canvas{outline:none}
+.maplibregl-ctrl-group{background:#1c1834!important;border:1px solid #2b2646;box-shadow:none!important}
+.maplibregl-ctrl-group button{width:34px;height:34px}
+.maplibregl-ctrl-group button+button{border-top:1px solid #2b2646!important}
+.maplibregl-ctrl-group button .maplibregl-ctrl-icon{filter:invert(1)}
+.maplibregl-ctrl-attrib{background:rgba(14,11,30,.72)!important;color:rgba(255,255,255,.6)!important;font-size:10px}
+.maplibregl-ctrl-attrib a{color:rgba(255,255,255,.8)!important}
+.maplibregl-ctrl-attrib-button{filter:invert(1)}
+.maplibregl-cooperative-gesture-screen{background:rgba(14,11,30,.72)!important;font-family:inherit!important;font-size:16px!important;font-weight:600}
+.mk{display:flex;flex-direction:column;align-items:center;gap:6px;cursor:pointer;width:120px}
 .mk .pt{width:18px;height:18px;border-radius:50%;background:#2bb5bc;border:3px solid #fff;box-shadow:0 0 0 0 rgba(43,181,188,.6);animation:mkp 2.4s infinite;transition:transform .3s var(--ease),background .3s}
 .mk.ru .pt{width:24px;height:24px;background:#a77ad6;box-shadow:0 0 0 0 rgba(167,122,214,.6)}
 .mk.on .pt{transform:scale(1.35);background:#5fe3e9}
@@ -525,7 +531,7 @@ html[data-theme=dark] .icon-btn .moon{display:block}
     </div>
     <div class="flow-grid">
       <div class="rv" id="mapBox">
-        <div class="map-shell" id="mapShell"><div id="map" aria-label="Карта торговых потоков ЕАЭС"></div><div class="lock">Нажмите на карту, чтобы приблизить</div></div>
+        <div class="map-shell" id="mapShell"><div id="map" aria-label="Карта торговых потоков ЕАЭС"></div><div class="map-loader"><div>Загружаем карту</div></div></div>
         <div class="hub-fallback"><svg class="hub" viewBox="0 0 560 500" aria-label="Схема торговых потоков ЕАЭС">
         <defs>
           <linearGradient id="lg" x1="0" x2="1"><stop offset="0" stop-color="#2bb5bc"/><stop offset="1" stop-color="#a77ad6"/></linearGradient>
@@ -548,7 +554,7 @@ html[data-theme=dark] .icon-btn .moon{display:block}
       </div>
       <div class="info rv d1">
         <div class="swap" id="infoBox"></div>
-        <div class="hint">Нажмите на страну на карте</div>
+        <div class="hint">Нажмите на страну на карте. Чтобы приблизить, используйте Ctrl + колесо мыши или два пальца</div>
       </div>
     </div>
   </div>
@@ -834,57 +840,150 @@ html[data-theme=dark] .icon-btn .moon{display:block}
   });
   box.innerHTML = `<div class="k">${INFO.ru[0]}</div><h3>${INFO.ru[1]}</h3><div class="big">${INFO.ru[3]}</div><p>${INFO.ru[2]}</p>`;
 
-  /* OpenStreetMap (Leaflet) */
+  /* Map: MapLibre GL JS + OpenFreeMap (dark) + Mapterhorn hillshade, lazy-loaded */
+  const MAPLIBRE = '5.24.0';
   const CAP = {
-    ru: ['Россия', [55.7558, 37.6173]],
-    by: ['Беларусь', [53.9006, 27.5590]],
-    kz: ['Казахстан', [51.1694, 71.4491]],
-    am: ['Армения', [40.1792, 44.4991]],
-    kg: ['Кыргызстан', [42.8746, 74.5698]],
+    ru: ['Россия', [37.6173, 55.7558]],
+    by: ['Беларусь', [27.5590, 53.9006]],
+    kz: ['Казахстан', [71.4491, 51.1694]],
+    am: ['Армения', [44.4991, 40.1792]],
+    kg: ['Кыргызстан', [74.5698, 42.8746]],
   };
   const curve = (a, b, bend) => {
-    const [y1, x1] = a, [y2, x2] = b;
-    const mx = (x1 + x2) / 2, my = (y1 + y2) / 2;
-    const dx = x2 - x1, dy = y2 - y1;
-    const cx = mx - dy * bend, cy = my + dx * bend;
-    const pts = [];
-    for (let t = 0; t <= 1.0001; t += 0.04) {
-      const x = (1 - t) * (1 - t) * x1 + 2 * (1 - t) * t * cx + t * t * x2;
-      const y = (1 - t) * (1 - t) * y1 + 2 * (1 - t) * t * cy + t * t * y2;
-      pts.push([y, x]);
+    const [x1, y1] = a, [x2, y2] = b;
+    const mx = (x1 + x2) / 2, my = (y1 + y2) / 2, dx = x2 - x1, dy = y2 - y1;
+    const cx = mx - dy * bend, cy = my + dx * bend, pts = [];
+    for (let i = 0; i <= 48; i++) {
+      const t = i / 48;
+      pts.push([(1 - t) ** 2 * x1 + 2 * (1 - t) * t * cx + t * t * x2, (1 - t) ** 2 * y1 + 2 * (1 - t) * t * cy + t * t * y2]);
     }
     return pts;
   };
-  const initMap = () => {
-    if (!window.L) { document.getElementById('mapBox').classList.add('no-map'); return; }
-    const map = L.map('map', { zoomControl: true, scrollWheelZoom: false, dragging: !L.Browser.mobile, tap: false, attributionControl: true, zoomSnap: 0.25 });
-    L.tileLayer('https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png', {
-      subdomains: 'abcd', maxZoom: 8, minZoom: 2,
-      attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> &copy; <a href="https://carto.com/attributions">CARTO</a>'
-    }).addTo(map);
-    const shell = document.getElementById('mapShell');
-    map.on('click', () => { map.scrollWheelZoom.enable(); map.dragging.enable(); shell.classList.add('active'); });
-    map.on('mouseout', () => { map.scrollWheelZoom.disable(); });
-    const flows = [['by', .18, 4], ['kz', -.2, 5], ['am', .22, 4], ['kg', -.16, 4]];
-    flows.forEach(([k, bend, w]) => {
-      L.polyline(curve(CAP[k][1], CAP.ru[1], bend), { color: '#2bb5bc', weight: w + 6, opacity: .12, interactive: false }).addTo(map);
-      L.polyline(curve(CAP[k][1], CAP.ru[1], bend), { color: '#7fe6ea', weight: w - 1.5, opacity: .95, className: 'flowline', interactive: false }).addTo(map);
+  const line = (coords, props) => ({ type: 'Feature', properties: props, geometry: { type: 'LineString', coordinates: coords } });
+  const MAIN = [['by', .18, 3.5], ['kz', -.2, 4.5], ['am', .22, 3.5], ['kg', -.16, 3.5]]
+    .map(([k, b, w]) => line(curve(CAP[k][1], CAP.ru[1], b), { w }));
+  const WEAK = [['kz', 'kg', .25], ['am', 'kz', -.18], ['by', 'am', .2]]
+    .map(([a, b, bend]) => line(curve(CAP[a][1], CAP[b][1], bend), {}));
+
+  const mapBox = document.getElementById('mapBox'), shell = document.getElementById('mapShell');
+  const fallback = () => mapBox.classList.add('no-map');
+  const loadAsset = (tag, attrs) => new Promise((res, rej) => {
+    const el = document.createElement(tag);
+    Object.assign(el, attrs);
+    el.onload = res; el.onerror = rej;
+    document.head.appendChild(el);
+  });
+
+  const buildMap = () => {
+    const ml = window.maplibregl;
+    const map = new ml.Map({
+      container: 'map',
+      style: 'https://tiles.openfreemap.org/styles/dark',
+      center: [52, 49], zoom: 2.6,
+      cooperativeGestures: true,
+      attributionControl: { compact: true },
+      dragRotate: false, pitchWithRotate: false, touchPitch: false,
+      fadeDuration: 300,
     });
-    [['kz', 'kg', .25], ['am', 'kz', -.18], ['by', 'am', .2]].forEach(([a, b, bend]) =>
-      L.polyline(curve(CAP[a][1], CAP[b][1], bend), { color: '#c79bf0', weight: 1.6, opacity: .55, className: 'flowline weak', interactive: false }).addTo(map));
-    Object.entries(CAP).forEach(([k, [name, ll]]) => {
-      const icon = L.divIcon({ className: '', iconSize: null, iconAnchor: [60, 12],
-        html: `<div class="mk ${k === 'ru' ? 'ru on' : ''}" style="width:120px"><div class="pt"></div><div class="nm">${name}</div></div>` });
-      const m = L.marker(ll, { icon, keyboard: true, title: name, riseOnHover: true }).addTo(map);
-      m.on('click', () => show(k));
-      m.on('mouseover', () => show(k));
-      markers[k] = m;
+    map.addControl(new ml.NavigationControl({ showCompass: false }), 'top-right');
+
+    map.on('style.load', () => {
+      try { map.setProjection({ type: 'globe' }); } catch (e) {}
     });
-    const fit = () => map.fitBounds(L.latLngBounds(Object.values(CAP).map(c => c[1])), { padding: [60, 60] });
-    fit();
-    new ResizeObserver(() => { map.invalidateSize(); }).observe(shell);
+
+    map.on('load', () => {
+      const layers = map.getStyle().layers;
+      const firstSymbol = (layers.find(l => l.type === 'symbol') || {}).id;
+
+      /* Russian labels where available */
+      layers.forEach(l => {
+        if (l.type !== 'symbol') return;
+        const tf = map.getLayoutProperty(l.id, 'text-field');
+        if (tf) map.setLayoutProperty(l.id, 'text-field', ['coalesce', ['get', 'name:ru'], ['get', 'name']]);
+      });
+
+      /* relief: Mapterhorn hillshade */
+      map.addSource('hillshadeSource', {
+        type: 'raster-dem',
+        url: 'https://tiles.mapterhorn.com/tilejson.json',
+        encoding: 'terrarium',
+        tileSize: 512,
+      });
+      map.addLayer({
+        id: 'hillshade', type: 'hillshade', source: 'hillshadeSource',
+        paint: {
+          'hillshade-exaggeration': 0.6,
+          'hillshade-shadow-color': '#05040c',
+          'hillshade-highlight-color': 'rgba(190,210,255,0.22)',
+          'hillshade-accent-color': '#0c0a1a',
+        },
+      }, firstSymbol);
+
+      /* trade flows */
+      map.addSource('flows', { type: 'geojson', data: { type: 'FeatureCollection', features: MAIN } });
+      map.addSource('weak', { type: 'geojson', data: { type: 'FeatureCollection', features: WEAK } });
+      map.addLayer({ id: 'flows-glow', type: 'line', source: 'flows',
+        layout: { 'line-cap': 'round', 'line-join': 'round' },
+        paint: { 'line-color': '#2bb5bc', 'line-width': ['+', ['get', 'w'], 9], 'line-opacity': .22, 'line-blur': 7 } });
+      map.addLayer({ id: 'flows-base', type: 'line', source: 'flows',
+        layout: { 'line-cap': 'round', 'line-join': 'round' },
+        paint: { 'line-color': '#2bb5bc', 'line-width': ['get', 'w'], 'line-opacity': .35 } });
+      map.addLayer({ id: 'flows-dash', type: 'line', source: 'flows',
+        layout: { 'line-cap': 'butt', 'line-join': 'round' },
+        paint: { 'line-color': '#9ff2f5', 'line-width': ['-', ['get', 'w'], 1], 'line-dasharray': [0, 4, 3] } });
+      map.addLayer({ id: 'weak-line', type: 'line', source: 'weak',
+        layout: { 'line-cap': 'round' },
+        paint: { 'line-color': '#c79bf0', 'line-width': 1.6, 'line-opacity': .6, 'line-dasharray': [1, 3] } });
+
+      /* animated dashes (stepped sequence, as in MapLibre docs) */
+      const seq = [[0, 4, 3], [0.5, 4, 2.5], [1, 4, 2], [1.5, 4, 1.5], [2, 4, 1], [2.5, 4, 0.5], [3, 4, 0],
+        [0, 0.5, 3, 3.5], [0, 1, 3, 3], [0, 1.5, 3, 2.5], [0, 2, 3, 2], [0, 2.5, 3, 1.5], [0, 3, 3, 1], [0, 3.5, 3, 0.5]];
+      let step = -1;
+      if (!reduce) {
+        const anim = t => {
+          const n = Math.floor((t / 60) % seq.length);
+          if (n !== step) { map.setPaintProperty('flows-dash', 'line-dasharray', seq[n]); step = n; }
+          requestAnimationFrame(anim);
+        };
+        requestAnimationFrame(anim);
+      }
+
+      /* capitals */
+      Object.entries(CAP).forEach(([k, [name, ll]]) => {
+        const el = document.createElement('div');
+        el.innerHTML = `<div class="mk ${k === 'ru' ? 'ru on' : ''}" role="button" tabindex="0" aria-label="${name}"><div class="pt"></div><div class="nm">${name}</div></div>`;
+        el.addEventListener('click', e => { e.stopPropagation(); show(k); });
+        el.addEventListener('mouseenter', () => show(k));
+        el.addEventListener('keydown', e => { if (e.key === 'Enter') show(k); });
+        markers[k] = new ml.Marker({ element: el, anchor: 'top', offset: [0, -9] }).setLngLat(ll).addTo(map);
+      });
+
+      const b = new ml.LngLatBounds();
+      Object.values(CAP).forEach(c => b.extend(c[1]));
+      map.fitBounds(b, { padding: { top: 70, bottom: 70, left: 60, right: 60 }, duration: 0 });
+      shell.classList.add('ready');
+    });
+
+    map.on('error', e => { if (!map.loaded() && /style/i.test(String(e && e.error && e.error.message))) fallback(); });
+    new ResizeObserver(() => map.resize()).observe(shell);
   };
-  try { initMap(); } catch (e) { document.getElementById('mapBox').classList.add('no-map'); }
+
+  let mapStarted = false;
+  const startMap = async () => {
+    if (mapStarted) return; mapStarted = true;
+    try {
+      await Promise.all([
+        loadAsset('link', { rel: 'stylesheet', href: `https://cdn.jsdelivr.net/npm/maplibre-gl@${MAPLIBRE}/dist/maplibre-gl.css` }),
+        loadAsset('script', { src: `https://cdn.jsdelivr.net/npm/maplibre-gl@${MAPLIBRE}/dist/maplibre-gl.js` }),
+      ]);
+      if (!window.maplibregl) throw new Error('maplibre');
+      buildMap();
+    } catch (e) { fallback(); }
+  };
+  if ('IntersectionObserver' in window) {
+    const mo = new IntersectionObserver(es => { if (es.some(e => e.isIntersecting)) { mo.disconnect(); startMap(); } }, { rootMargin: '600px 0px' });
+    mo.observe(shell);
+  } else startMap();
 
   /* country comparison */
   const CTRY = {
